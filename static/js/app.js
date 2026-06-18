@@ -16,6 +16,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const syncStatus = document.getElementById('sync-status');
     const lastSyncText = document.getElementById('last-sync');
     
+    let currentlyFilteredNotes = [];
+
+    // Export CSV elements
+    const exportCsvBtn = document.getElementById('export-csv-btn');
+
     // Multi-select elements
     const multiSelectToggle = document.getElementById('multi-select-toggle');
     const tweetSelectedBtn = document.getElementById('tweet-selected-btn');
@@ -53,6 +58,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    exportCsvBtn.addEventListener('click', exportToCSV);
     multiSelectToggle.addEventListener('click', toggleMultiSelectMode);
     tweetSelectedBtn.addEventListener('click', openMultiTweetModal);
     
@@ -157,6 +163,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return matchesType && matchesSearch;
         });
 
+        currentlyFilteredNotes = filteredNotes;
         notesCount.textContent = filteredNotes.length;
 
         if (filteredNotes.length === 0) {
@@ -224,6 +231,32 @@ document.addEventListener('DOMContentLoaded', () => {
             const actions = document.createElement('div');
             actions.className = 'card-actions';
 
+            const copyBtn = document.createElement('button');
+            copyBtn.className = 'btn btn-secondary btn-sm';
+            copyBtn.style.marginRight = 'auto'; // align copy to left and tweet to right
+            copyBtn.innerHTML = `
+                <svg viewBox="0 0 24 24" width="14" height="14">
+                    <path fill="currentColor" d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/>
+                </svg>
+                <span>Copy</span>
+            `;
+            copyBtn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                try {
+                    await navigator.clipboard.writeText(note.content_text);
+                    showToast("Note content copied to clipboard!", "success");
+                } catch (err) {
+                    console.error('Failed to copy text:', err);
+                    const el = document.createElement('textarea');
+                    el.value = note.content_text;
+                    document.body.appendChild(el);
+                    el.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(el);
+                    showToast("Note content copied (fallback)!", "success");
+                }
+            });
+
             const tweetBtn = document.createElement('button');
             tweetBtn.className = 'btn btn-twitter btn-sm';
             tweetBtn.innerHTML = `
@@ -236,8 +269,6 @@ document.addEventListener('DOMContentLoaded', () => {
             // Click behavior for card
             if (isMultiSelectMode) {
                 card.addEventListener('click', (e) => {
-                    // In multi-select mode, clicking anywhere on the card toggles selection
-                    // Avoid triggering link clicks
                     if (e.target.tagName !== 'A' && e.target.closest('a') === null) {
                         e.preventDefault();
                         toggleNoteSelection(note.id);
@@ -250,6 +281,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
 
+            actions.appendChild(copyBtn);
             actions.appendChild(tweetBtn);
 
             card.appendChild(cardMeta);
@@ -406,5 +438,42 @@ document.addEventListener('DOMContentLoaded', () => {
         window.open(twitterUrl, '_blank', 'noopener,noreferrer');
         closeTweetModal();
         showToast("Opened X / Twitter Composer", "info");
+    }
+
+    // Export to CSV
+    function exportToCSV() {
+        if (currentlyFilteredNotes.length === 0) {
+            showToast("No notes to export!", "error");
+            return;
+        }
+
+        const headers = ["Date", "Type", "Content", "Link"];
+        const rows = currentlyFilteredNotes.map(note => [
+            note.date,
+            note.type,
+            note.content_text,
+            note.link
+        ]);
+
+        const csvRows = [headers.join(",")];
+        rows.forEach(row => {
+            const escapedRow = row.map(val => {
+                const stringVal = String(val);
+                return `"${stringVal.replace(/"/g, '""')}"`;
+            });
+            csvRows.push(escapedRow.join(","));
+        });
+
+        const csvContent = csvRows.join("\n");
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.setAttribute("href", url);
+        link.setAttribute("download", `bigquery_release_notes_${new Date().toISOString().slice(0,10)}.csv`);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        showToast(`Exported ${currentlyFilteredNotes.length} notes to CSV!`, "success");
     }
 });
